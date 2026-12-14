@@ -238,13 +238,14 @@ vim.lsp.config['ols'] = {
     capabilities = caps,
 }
 
-vim.lsp.config['nil_ls'] = {
-    cmd = { 'nil' },
+vim.lsp.config['nixd'] = {
+    cmd = { 'nixd' },
+    cmd_env = vim.uv.getuid() == 0 and { NIX_REMOTE = 'daemon' } or nil,
     filetypes = { 'nix' },
     root_markers = { 'flake.nix', 'default.nix', '.git' },
     capabilities = caps,
     settings = {
-        ['nil'] = {
+        nixd = {
             formatting = {
                 command = { "alejandra" }
             }
