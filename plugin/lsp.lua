@@ -33,6 +33,52 @@ function vim.lsp.util.open_floating_preview(contents, syntax, opts, ...)
     return orig(contents, syntax, opts, ...)
 end
 
+local function php_view_var(client, fallback, on_extracted)
+    local word = vim.fn.expand('<cword>')
+    local in_view = vim.api.nvim_buf_get_name(0):find('/views/', 1, true)
+    if not in_view or not client.root_dir or not vim.fn.expand('<cWORD>'):find('$' .. word, 1, true) then
+        return fallback()
+    end
+    local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
+    client:request('textDocument/definition', params, function(err, result)
+        if err or (result and (result.uri or result.targetUri or #result > 0)) then
+            return fallback()
+        end
+        on_extracted(word)
+    end, 0)
+end
+
+local function show_hits(word, hits)
+    if #hits == 0 then
+        return vim.notify('Nothing found for $' .. word)
+    end
+    vim.fn.setqflist({}, ' ', { title = '$' .. word, lines = hits, efm = '%f:%l:%c:%m' })
+    if #hits == 1 then
+        vim.cmd('cfirst')
+    else
+        require('telescope.builtin').quickfix()
+    end
+end
+
+local function rg(pattern, dir)
+    local hits = vim.fn.systemlist({ 'rg', '--vimgrep', pattern, dir })
+    return vim.v.shell_error == 0 and hits or {}
+end
+
+local function php_view_definition(client)
+    php_view_var(client, vim.lsp.buf.definition, function(word)
+        show_hits(word, rg("'" .. word .. "'\\s*=>", client.root_dir .. '/controllers'))
+    end)
+end
+
+local function php_view_references(client)
+    php_view_var(client, vim.lsp.buf.references, function(word)
+        local hits = rg("'" .. word .. "'\\s*=>", client.root_dir .. '/controllers')
+        vim.list_extend(hits, rg('\\$' .. word .. '\\b', client.root_dir .. '/views'))
+        show_hits(word, hits)
+    end)
+end
+
 vim.api.nvim_create_autocmd('LspAttach', {
     group = vim.api.nvim_create_augroup('my.lsp', {}),
     callback = function(args)
@@ -51,6 +97,11 @@ vim.api.nvim_create_autocmd('LspAttach', {
         map('n', '<F2>', vim.lsp.buf.rename)
         map({ 'n', 'x' }, '<F3>', function() vim.lsp.buf.format({ async = true }) end)
         map('n', '<F4>', vim.lsp.buf.code_action)
+
+        if client.name == 'phpls' then
+            map('n', 'gd', function() php_view_definition(client) end)
+            map('n', 'gr', function() php_view_references(client) end)
+        end
 
         if client:supports_method('textDocument/documentHighlight') then
             local highlight_augroup = vim.api.nvim_create_augroup('my.lsp.highlight', { clear = false })
@@ -115,11 +166,28 @@ vim.lsp.config['cssls'] = {
     },
 }
 
+local function php_view_diagnostics(err, result, ctx)
+    local client = vim.lsp.get_client_by_id(ctx.client_id)
+    local root = client and client.root_dir
+    if result and root and result.uri:find('/views/', 1, true) then
+        local passed = { current_user = true }
+        local keys = vim.fn.systemlist({ 'rg', '-o', '--no-filename', '-r', '$1', "'(\\w+)'\\s*=>",
+            root .. '/controllers', root .. '/lib/render.php' })
+        for _, k in ipairs(keys) do passed[k] = true end
+        result.diagnostics = vim.tbl_filter(function(d)
+            local name = d.message:match("^Undefined variable '%$([%w_]+)'")
+            return not (name and passed[name])
+        end, result.diagnostics)
+    end
+    vim.lsp.diagnostic.on_publish_diagnostics(err, result, ctx)
+end
+
 vim.lsp.config['phpls'] = {
     cmd = { 'intelephense', '--stdio' },
     filetypes = { 'php' },
-    root_markers = { 'composer.json', '.git' },
+    root_markers = { 'composer.json', '.git', 'justfile' },
     capabilities = caps,
+    handlers = { ['textDocument/publishDiagnostics'] = php_view_diagnostics },
     settings = {
         intelephense = {
             files = {
@@ -157,6 +225,17 @@ vim.lsp.config['zls'] = {
             enable_snippets = true,
         }
     }
+}
+
+vim.lsp.config['ols'] = {
+    cmd = { 'ols' },
+    filetypes = { 'odin' },
+    root_markers = { 'ols.json', '.git' },
+    init_options = {
+        enable_snippets = true,
+        enable_procedure_snippet = true,
+    },
+    capabilities = caps,
 }
 
 vim.lsp.config['nil_ls'] = {
@@ -207,7 +286,11 @@ vim.lsp.config['clangd'] = {
 }
 
 vim.lsp.config['c3lsp'] = {
-    cmd = { 'c3-lsp' },
+    cmd = {
+        'c3lsp',
+        '-c3c-path', vim.fn.expand('~/.local/c3/c3c'),
+        '-stdlib-path', vim.fn.expand('~/.local/c3/lib'),
+    },
     filetypes = { 'c3' },
     root_markers = { 'project.json', '.git' },
     capabilities = caps,
@@ -257,6 +340,13 @@ vim.lsp.config['gopls'] = {
             staticcheck = true,
         },
     },
+}
+
+vim.lsp.config['racket_langserver'] = {
+    cmd = { 'racket', '-l', 'racket-langserver' },
+    filetypes = { 'racket', 'scheme' },
+    root_markers = { 'info.rkt', '.git', 'justfile' },
+    capabilities = caps,
 }
 
 vim.lsp.config['templ'] = {

@@ -53,3 +53,13 @@ set.incsearch = true
 
 -- faster cursor hold
 set.updatetime = 50
+
+vim.api.nvim_create_autocmd("FileType", {
+    pattern = "qf",
+    callback = function()
+        local info = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]
+        local n = info.loclist == 1 and #vim.fn.getloclist(0) or #vim.fn.getqflist()
+        local max = math.floor(vim.o.lines * 0.3)
+        vim.cmd.resize(math.max(3, math.min(n, max)))
+    end,
+})

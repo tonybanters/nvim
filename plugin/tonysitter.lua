@@ -13,6 +13,8 @@ end
 vim.treesitter.query.add_directive("downcase!", case_directive(string.lower), { force = true })
 vim.treesitter.query.add_directive("upcase!", case_directive(string.upper), { force = true })
 
+vim.treesitter.language.register("tsx", "typescriptreact")
+
 vim.api.nvim_create_autocmd("FileType", {
     callback = function(args)
         pcall(vim.treesitter.start, args.buf)

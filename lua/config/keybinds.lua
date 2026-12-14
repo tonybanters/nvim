@@ -30,8 +30,32 @@ vim.keymap.set("n", "<leader>k", "<cmd>lnext<CR>zz")
 vim.keymap.set("n", "<leader>j", "<cmd>lprev<CR>zz")
 
 
--- lint / format php files for LC
-vim.keymap.set("n", "<leader>cc", "<cmd>!php-cs-fixer fix % --using-cache=no<cr>")
+vim.keymap.set("n", "<leader>cc", function()
+    vim.cmd.write()
+    local exe = vim.fn.expand("%:.:r")
+    local src = vim.fn.expand("%:.")
+    local default = vim.g.last_compile_cmd
+        or string.format("gcc -Wall -o %s %s", exe, src)
+
+    local cmd = vim.fn.input({ prompt = "Compile: ", default = default, cancelreturn = vim.NIL })
+    if cmd == vim.NIL or cmd == "" then return end
+    vim.g.last_compile_cmd = cmd
+
+    local output = vim.fn.systemlist(cmd)
+    if vim.v.shell_error ~= 0 then
+        vim.fn.setqflist({}, " ", { title = cmd, lines = output, efm = vim.o.errorformat })
+        vim.cmd.copen()
+        return
+    end
+
+    local run_default = vim.g.last_run_cmd or ("./" .. exe)
+    local run = vim.fn.input({ prompt = "Run: ", default = run_default, cancelreturn = vim.NIL })
+    if run == vim.NIL or run == "" then return end
+    vim.g.last_run_cmd = run
+
+    vim.cmd("botright 15split | terminal " .. run)
+    vim.cmd.startinsert()
+end, { desc = "compile + run / qflist on error" })
 
 -- Replace all instances of whatever is under cursor (on line)
 vim.keymap.set("n", "<leader>s", [[:s/\<<C-r><C-w>\>//gI<Left><Left><Left>]])
